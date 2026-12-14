@@ -66,6 +66,7 @@ function show(page){
  closeModal();
  document.body.classList.toggle('pre-auth',currentUser===null);
  document.body.classList.toggle('admin-access-page',currentUser===null&&page==='results');
+ document.body.classList.toggle('admin-dashboard',admin&&page==='results');
  for(const id of ['access','vote','results']){
   document.getElementById(id).classList.toggle('hidden',id!==page);
   document.getElementById('tab-'+id).setAttribute('aria-current',id===page?'page':'false');
@@ -120,12 +121,82 @@ function choose(character){if(modalPerson===null)return;const p=modalPerson;if(O
 function unassign(p){delete draft[p];closeModal();renderVote();draftChanged()}
 async function submit(){if(currentUser===null||!editing||!isComplete(draft))return alert('Asigna 18 personajes distintos.');if(!confirm('¿Confirmas guardar tu papeleta? El envío inicial es gratuito y luego tendrás hasta 3 actualizaciones.'))return;if(!await flushDraft())return alert('No se pudo guardar tu avance. Reintenta antes de enviar.');const btn=document.getElementById('save-button');if(btn)btn.disabled=true;try{const r=await api('submit',{code,assignments:draft});state=r;initSavedDraft(r);editing=false;draft={};renderVote()}catch(e){alert(e.message);if(btn)btn.disabled=false}}
 async function logout(){if(!await flushDraft())return alert('Tu último avance aún no se ha guardado. Reintenta antes de salir.');code='';currentUser=null;draft={};editing=false;state=null;admin=false;adminKey='';adminEmail='';finalData=null;show('access')}
-function renderResults(){let count=admin&&finalData?finalData.submitted_count:(state?.submitted_count??null);const box=document.getElementById('results');let html=`<h2> Control de carrera</h2><div class="stats"><div class="stat"><strong>${count===null?'—':count}</strong><small>Papeletas</small></div><div class="stat"><strong>${count===null?'—':Math.round(count/19*100)+'%'}</strong><small>Participación</small></div><div class="stat"><strong>25</strong><small>Personajes</small></div></div>${count===null?'':`<div class="progress" style="margin:var(--space-md) 0 var(--space-lg)"><div style="width:${count/19*100}%"></div></div>`}`;
-if(!admin){html+=`<button class="btn" onclick="openAdminAccess()">Acceso de administración</button>`}
-else{html+=`<div class="panel"><div class="flex"><h3>Administración</h3><button class="btn secondary" onclick="exitAdmin()">Salir de administración</button></div><p class="muted">El resultado final se calcula con las versiones vigentes de las papeletas. Cierra las votaciones antes de revelar la parrilla.</p><div class="buttonline"><button class="btn" onclick="adminLoad()">Actualizar resultados</button><button class="btn warn" onclick="changeClosed(${!finalData?.closed})">${finalData?.closed?'Reabrir votación':'Cerrar votación'}</button></div></div>`;
-if(finalData){html+=`<div class="panel"><h3>Estado: ${finalData.closed?'CERRADO':'ABIERTO'}</h3><p class="muted">${finalData.submitted_count} de 19 papeletas.</p>${finalData.closed?`<h3>Parrilla final</h3><div style="overflow-x:auto"><table class="results"><thead><tr><th>Participante</th><th>Personaje</th><th>Votos</th></tr></thead><tbody>${finalData.assignments.map(x=>`<tr><td>${esc(PARTICIPANTS[x.person])}</td><td>${esc(CHARACTERS[x.character][0])}</td><td>${x.votes}</td></tr>`).join('')}</tbody></table></div><div class="buttonline"><button class="btn" onclick="exportCSV()">Exportar CSV</button></div>`:`<div class="notice">Los ganadores permanecen ocultos hasta que cierres la votación. Todavía no hay listado final.</div>`}</div>`}}
-if(admin&&finalData){html+=`<div class="panel"><h3> Gestión de participantes y papeletas</h3><p class="muted">Los códigos existentes no pueden visualizarse: por seguridad solo se pueden regenerar. Los nuevos códigos se muestran una única vez al administrador. Restablecer elimina todos los votos de la papeleta seleccionada; conceder una actualización adicional conserva sus votos.</p><div style="overflow-x:auto"><table class="results participant-table"><thead><tr><th>Piloto</th><th>Envíos</th><th>Operaciones</th></tr></thead><tbody>${(finalData.participants||PARTICIPANTS).map((name,i)=>{const info=finalData.participant_status?.[i]||{};return `<tr><td data-label="Piloto"><strong>${esc(name)}</strong><br><small class="muted">Piloto ${i+1}</small></td><td data-label="Envíos">${info.submitted?'Enviada: '+info.updates+'/'+info.max_updates+' actualizaciones':'Sin papeleta'}</td><td data-label="Operaciones"><div class="buttonline"><button class="btn secondary" onclick="renameParticipant(${i})">Editar nombre</button><button class="btn secondary" onclick="rotateCode(${i})">Nuevo código</button><button class="btn secondary" ${info.submitted?'':'disabled'} onclick="grantUpdate(${i})">+1 actualización</button><button class="btn warn" ${info.submitted?'':'disabled'} onclick="resetBallot(${i})">Restablecer</button></div></td></tr>`}).join('')}</tbody></table></div><div class="notice">Al cambiar el nombre de un piloto, se conserva su ID y la totalidad de los votos. El acceso administrado requiere una clave secreta configurada en el servidor.</div></div>`}
-box.innerHTML=html}
+function renderResults(){
+ const count=admin&&finalData?Number(finalData.submitted_count||0):(state?.submitted_count??null);
+ const node=document.getElementById('results');
+ closeAdminDrawer();
+ if(!admin){
+  node.innerHTML=`<div class="panel"><h2>Control de carrera</h2><p class="muted">El acceso administrativo requiere autorización.</p><button class="btn" onclick="openAdminAccess()">Acceso de administración</button></div>`;
+  return;
+ }
+ const sent=Number(finalData?.submitted_count||0),pending=Math.max(0,19-sent),pct=Math.round(sent/19*100),closed=!!finalData?.closed;
+ let output=`<div class="admin-workspace">
+ <div class="admin-heading"><div><p class="admin-overline">PANEL PRIVADO · VZOR® KARTING CUP 2026</p><h2>Control de carrera</h2><p class="muted">Seguimiento de participación y gestión de pilotos.</p></div><div class="admin-header-actions"><span class="admin-state ${closed?'is-closed':'is-open'}">${closed?'Votación cerrada':'Votación abierta'}</span><button type="button" class="btn secondary" onclick="exitAdmin()">Salir de administración</button></div></div>
+ <section class="admin-kpis" aria-label="Indicadores de votación">
+ <div class="admin-kpi"><span>Participantes</span><strong>19</strong><small>Pilotos registrados</small></div>
+ <div class="admin-kpi"><span>Papeletas enviadas</span><strong>${sent}</strong><small>Papeletas vigentes</small></div>
+ <div class="admin-kpi"><span>Participación</span><strong>${pct}%</strong><small>${sent} de 19 participantes</small></div>
+ <div class="admin-kpi"><span>Pendientes</span><strong>${pending}</strong><small>Sin papeleta vigente</small></div>
+ </section>
+ <section class="panel admin-controls"><div class="admin-section-top"><div><h3>Administración de la votación</h3><p class="muted">Estas acciones se aplican a toda la votación. El cierre impide nuevos envíos y cambios hasta su reapertura.</p></div></div>
+ <div class="admin-control-actions"><button type="button" class="btn secondary" onclick="adminLoad()" title="Consulta el estado más reciente sin cambiar votos.">↻ Actualizar estado</button>
+ <button type="button" class="btn ${closed?'secondary':'warn'}" onclick="changeClosed(${!closed})" title="${closed?'Permite nuevos envíos y actualizaciones autorizadas.':'Impide registrar o actualizar papeletas.'}">${closed?'Reabrir votación':'Cerrar votación'}</button></div>
+ <div class="admin-action-help"><span><b>Actualizar estado:</b> consulta Supabase sin cambiar registros.</span><span><b>${closed?'Reabrir':'Cerrar'} votación:</b> ${closed?'habilita nuevamente los envíos permitidos.':'bloquea los envíos y habilita los resultados finales.'}</span></div></section>`;
+ if(finalData){
+  output+=`<section class="panel admin-results-block"><div class="admin-section-top"><div><h3>Resultados</h3><p class="muted">${closed?'Votación cerrada. La parrilla final utiliza las papeletas vigentes.':'La parrilla definitiva se mantiene oculta mientras la votación está abierta.'}</p></div>${closed?`<button class="btn secondary" onclick="exportCSV()" title="Descarga el resultado final sin alterar votos.">↓ Exportar CSV</button>`:''}</div>`;
+  if(closed){
+   output+=`<div class="admin-table-scroll"><table class="results admin-final-table"><thead><tr><th>Participante</th><th>Personaje final</th><th>Votos</th></tr></thead><tbody>${(finalData.assignments||[]).map(x=>`<tr><td>${esc(PARTICIPANTS[x.person])}</td><td>${esc(CHARACTERS[x.character][0])}</td><td>${x.votes}</td></tr>`).join('')}</tbody></table></div>`;
+  }else output+=`<div class="admin-inline-notice">Los resultados finales estarán disponibles después del cierre.</div>`;
+  output+=`</section>`;
+ }
+ output+=`<section class="panel admin-directory" aria-labelledby="admin-directory-title"><div class="admin-section-top"><div><h3 id="admin-directory-title">Gestión de participantes y papeletas</h3><p class="muted">Consulta la situación de cada piloto. Selecciona «Gestionar» para conocer las acciones y sus efectos antes de utilizarlas.</p></div></div>
+ <div class="admin-toolbar"><label class="admin-search-label" for="admin-search">Buscar piloto<input id="admin-search" class="field" type="search" placeholder="Buscar por nombre..." autocomplete="off" oninput="adminRefreshRows()"></label>
+ <label for="admin-filter">Estado<select id="admin-filter" class="field" onchange="adminRefreshRows()"><option value="all">Todos</option><option value="submitted">Papeleta enviada</option><option value="pending">Pendiente</option><option value="exhausted">Sin actualizaciones</option></select></label>
+ <label for="admin-sort">Ordenar<select id="admin-sort" class="field" onchange="adminRefreshRows()"><option value="number">Número de piloto</option><option value="name">Nombre A–Z</option><option value="status">Estado</option></select></label></div>
+ <p id="admin-row-count" class="admin-row-count" aria-live="polite"></p>
+ <div class="admin-table-scroll"><table class="admin-pilot-table"><thead><tr><th>Piloto</th><th>Papeleta</th><th>Actualizaciones</th><th>Gestión</th></tr></thead><tbody id="admin-pilot-rows"></tbody></table></div>
+ <p class="admin-privacy-note">Por seguridad, los códigos existentes no se muestran. Los nuevos códigos aparecen solo al regenerarlos. Las operaciones individuales requieren confirmación.</p></section></div>`;
+ node.innerHTML=output;
+ adminRefreshRows();
+}
+function adminRefreshRows(){
+ const target=document.getElementById('admin-pilot-rows');
+ if(!target||!admin||!finalData)return;
+ const query=(document.getElementById('admin-search')?.value||'').toLocaleLowerCase('es').trim();
+ const filter=document.getElementById('admin-filter')?.value||'all';
+ const sort=document.getElementById('admin-sort')?.value||'number';
+ let list=(finalData.participants||PARTICIPANTS).map((name,id)=>({name,id,info:finalData.participant_status?.[id]||{}}));
+ list=list.filter(p=>{
+   const sent=!!p.info.submitted;
+   const updates=Number(p.info.updates||0),max=Number(p.info.max_updates??3);
+   return p.name.toLocaleLowerCase('es').includes(query)&&(filter==='all'||filter==='submitted'&&sent||filter==='pending'&&!sent||filter==='exhausted'&&sent&&updates>=max);
+ });
+ if(sort==='name')list.sort((a,b)=>a.name.localeCompare(b.name,'es'));
+ if(sort==='status')list.sort((a,b)=>Number(!!b.info.submitted)-Number(!!a.info.submitted)||a.id-b.id);
+ target.innerHTML=list.map(p=>{
+  const sent=!!p.info.submitted,updates=Number(p.info.updates||0),max=Number(p.info.max_updates??3);
+  return `<tr><td data-label="Piloto"><strong>${esc(p.name)}</strong><small> Piloto ${String(p.id+1).padStart(2,'0')}</small></td><td data-label="Papeleta"><span class="admin-status ${sent?'sent':'pending'}">${sent?'Enviada':'Pendiente'}</span></td><td data-label="Actualizaciones"><strong>${sent?updates+' / '+max:'—'}</strong><small>${sent?(Math.max(0,max-updates)+' disponibles'):'Sin envío inicial'}</small></td><td data-label="Gestión"><button type="button" class="btn secondary admin-manage-btn" onclick="openAdminDrawer(${p.id})" aria-label="Gestionar a ${esc(p.name)}">Gestionar <span aria-hidden="true">→</span></button></td></tr>`;
+ }).join('')||`<tr><td colspan="4" class="admin-empty">No hay participantes que coincidan con la búsqueda o los filtros.</td></tr>`;
+ const counter=document.getElementById('admin-row-count');if(counter)counter.textContent=`${list.length} de 19 participantes`;
+}
+function openAdminDrawer(id){
+ if(!admin||!finalData||!Number.isInteger(id)||id<0||id>=19)return;
+ closeAdminDrawer();
+ const p=(finalData.participants||PARTICIPANTS)[id],info=finalData.participant_status?.[id]||{},sent=!!info.submitted;
+ const updates=Number(info.updates||0),max=Number(info.max_updates??3);
+ const root=document.createElement('div');root.id='admin-drawer-root';root.className='admin-drawer-overlay';
+ root.innerHTML=`<div class="admin-drawer-backdrop" onclick="closeAdminDrawer()"></div><aside class="admin-drawer" role="dialog" aria-modal="true" aria-labelledby="admin-drawer-title">
+ <div class="admin-drawer-header"><div><p class="admin-overline">GESTIÓN INDIVIDUAL · PILOTO ${String(id+1).padStart(2,'0')}</p><h2 id="admin-drawer-title">${esc(p)}</h2><p class="muted">${sent?'Papeleta enviada · '+updates+' de '+max+' actualizaciones':'Papeleta pendiente'}</p></div><button type="button" class="btn secondary" onclick="closeAdminDrawer()" aria-label="Cerrar panel">✕</button></div>
+ <div class="admin-drawer-body"><p class="muted">Selecciona una acción. Ninguna se ejecutará sin tu confirmación.</p>
+ <div class="admin-operation"><h3>Editar nombre</h3><p>Modifica el nombre visible del piloto. Conserva su identificador, código y todos los votos.</p><button type="button" class="btn secondary" onclick="renameParticipant(${id})">Editar nombre</button></div>
+ <div class="admin-operation"><h3>Regenerar código de acceso</h3><p>Invalida el código anterior y genera otro que se mostrará una sola vez. No cambia la papeleta ni los votos registrados.</p><button type="button" class="btn secondary" onclick="rotateCode(${id})">Nuevo código</button></div>
+ <div class="admin-operation"><h3>Conceder una actualización</h3><p>Aumenta en una unidad el límite de actualizaciones. Conserva la papeleta y sus asignaciones.</p><button type="button" class="btn secondary" ${sent?'':'disabled'} onclick="grantUpdate(${id})">+1 actualización</button>${sent?'':'<small>Disponible después del primer envío.</small>'}</div>
+ <div class="admin-operation admin-operation-danger"><h3>Restablecer papeleta</h3><p>Elimina la papeleta vigente del piloto y permite un nuevo envío inicial. Esta acción sí modifica votos y requiere confirmación escrita.</p><button type="button" class="btn warn" ${sent?'':'disabled'} onclick="resetBallot(${id})">Restablecer papeleta</button>${sent?'':'<small>No existe una papeleta para restablecer.</small>'}</div>
+ </div><div class="admin-drawer-footer"><button type="button" class="btn secondary" onclick="closeAdminDrawer()">Volver a la tabla</button></div></aside>`;
+ document.body.append(root);document.body.classList.add('admin-drawer-open');root.querySelector('.admin-drawer-header button')?.focus();
+}
+function closeAdminDrawer(){document.getElementById('admin-drawer-root')?.remove();document.body.classList.remove('admin-drawer-open')}
+
 let adminAttempt=0;
 function openAdminAccess(){
  let dialog=document.getElementById('admin-access-dialog');

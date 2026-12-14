@@ -250,3 +250,24 @@ body.admin-drawer-open{overflow:hidden}
 .admin-drawer-footer{padding:16px 28px;border-top:1px solid var(--color-rule);background:var(--color-paper)}
 @media(max-width:850px){.admin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-toolbar{grid-template-columns:1fr 1fr}.admin-search-label{grid-column:1/-1}.admin-heading{align-items:flex-start}}
 @media(max-width:620px){body.admin-dashboard main,body.pre-auth.admin-dashboard main{padding:20px 12px 40px}.admin-kpis{gap:8px}.admin-kpi{padding:14px}.admin-kpi strong{font-size:27px}.admin-workspace>.panel{padding:16px}.admin-toolbar{grid-template-columns:1fr}.admin-search-label{grid-column:auto}.admin-pilot-table,.admin-pilot-table tbody,.admin-pilot-table tr,.admin-pilot-table td{display:block;width:100%}.admin-pilot-table thead{display:none}.admin-pilot-table tr{padding:12px 0;border-bottom:1px solid var(--color-rule)}.admin-pilot-table td{border:0;padding:4px 8px}.admin-pilot-table td:before{content:attr(data-label);display:block;font-size:11px;color:var(--color-muted);margin-bottom:4px}.admin-manage-btn{width:100%}.admin-drawer-header{padding:18px!important}.admin-drawer-body{padding:12px 18px}.admin-drawer-footer{padding:14px 18px}}
+
+
+/* V6.2.1: corregir ancho de administracion y refrescar CSS */
+body.admin-dashboard, body.pre-auth.admin-dashboard{width:100%;min-width:0}
+body.admin-dashboard main, body.pre-auth.admin-dashboard main{
+  display:block!important;
+  width:100%!important;
+  max-width:1480px!important;
+  min-width:0!important;
+  margin-inline:auto!important;
+  min-height:auto!important;
+  padding:32px clamp(16px,3vw,48px) 56px!important;
+}
+body.admin-dashboard #results,
+body.admin-dashboard .admin-workspace,
+body.admin-dashboard .admin-directory{width:100%;max-width:none;min-width:0}
+body.admin-dashboard .admin-kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px}
+body.admin-dashboard .admin-pilot-table{width:100%;table-layout:fixed;border-collapse:collapse}
+body.admin-dashboard .admin-toolbar{display:grid;grid-template-columns:minmax(200px,2fr) repeat(2,minmax(150px,1fr));gap:14px}
+@media(max-width:850px){body.admin-dashboard .admin-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}body.admin-dashboard .admin-toolbar{grid-template-columns:1fr 1fr}body.admin-dashboard .admin-search-label{grid-column:1/-1}}
+@media(max-width:620px){body.admin-dashboard main,body.pre-auth.admin-dashboard main{padding:18px 12px 40px!important}body.admin-dashboard .admin-toolbar{grid-template-columns:1fr}body.admin-dashboard .admin-search-label{grid-column:auto}body.admin-dashboard .admin-pilot-table{table-layout:auto}}
